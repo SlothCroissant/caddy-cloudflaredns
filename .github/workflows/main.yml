@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: '17 4 * * 1' # Weekly rebuild (Mondays, 04:17 UTC) to pick up builder and base image fixes
   workflow_dispatch: # Allows you to run this workflow manually from the Actions tab
 
 env:
@@ -16,6 +18,11 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      packages: write # push to ghcr.io
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -59,6 +66,7 @@ jobs:
           password: ${{ secrets.QUAY_TOKEN }}
 
       - name: Build container and Push
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -73,6 +81,38 @@ jobs:
             quay.io/${{ env.DOCKER_USERNAME }}/${{ env.DOCKER_CONTAINER_NAME }}:latest
 
       - name: Create Release
+        if: ${{ github.event_name != 'schedule' }} # weekly rebuilds reuse the existing release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.prepare.outputs.tag }}
+
+  # Reports to the Security tab only: findings never block or fail a publish, because many can only be fixed upstream.
+  # Runs as a separate job so the scanner has no access to the registry credentials.
+  scan:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write # upload results to code scanning
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Scan published image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ghcr.io/${{ env.DOCKER_USERNAME }}/${{ env.DOCKER_CONTAINER_NAME }}@${{ needs.build.outputs.digest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          limit-severities-for-sarif: true
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: '0'
+
+      - name: Upload results to the Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-image

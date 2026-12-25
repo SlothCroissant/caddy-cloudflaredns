@@ -12,6 +12,24 @@ Builds are available at the following Docker repositories:
 * GitHub Container Registry: [ghcr.io/slothcroissant/caddy-cloudflaredns](https://ghcr.io/slothcroissant/caddy-cloudflaredns)
 * Quay Container Registry: [quay.io/slothcroissant/caddy-cloudflaredns](https://quay.io/repository/slothcroissant/caddy-cloudflaredns)
 
+## Differences from the official Caddy image
+
+This image is based on the official `caddy` image, with these differences:
+
+| Difference | Why |
+| --- | --- |
+| Caddy is rebuilt with the [Cloudflare DNS module](https://github.com/caddy-dns/cloudflare) | Adds support for the ACME DNS challenge through Cloudflare. This is the purpose of this image. |
+| Alpine packages are upgraded during the build (`apk upgrade`) | The official image is not always rebuilt when Alpine releases security fixes (for example, for BusyBox and OpenSSL). Package versions here can be newer than in the official image. |
+| The image is rebuilt weekly, as well as for each new Caddy version | Picks up Go and Alpine security fixes between Caddy releases. |
+
+What this means for you:
+
+* **Tags are updated in place.** `latest` and the current Caddy version tag (for example, `2.11.9`) can point to a new build each week. The Caddy version stays the same, but Go, Alpine packages, and the Cloudflare module can change. Pull the image again to get the fixes, or pin a digest if you need a build that never changes. Tags for older Caddy versions are not rebuilt.
+* **This is not a "hardened" image.** It has the same defaults as the official image, including the shell and package manager.
+* **Some scanner findings can remain.** Each published build is scanned with [Trivy](https://trivy.dev) for HIGH and CRITICAL vulnerabilities so that the maintainer can review them. Findings do not block publishing, because fixes for Caddy's own Go dependencies usually have to come from a new Caddy release.
+
+## Usage
+
 Few things to note: 
 
 1. You should add CLOUDFLARE_EMAIL and CLOUDFLARE_API_TOKEN as environment variables to your `docker run` command. Example:
